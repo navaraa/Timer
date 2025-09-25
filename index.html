@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Navaraa Staking UI</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  
+  <!-- Ethers.js -->
+  <script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
+  <!-- WalletConnect -->
+  <script src="https://cdn.jsdelivr.net/npm/@walletconnect/web3-provider@1.8.0/dist/umd/index.min.js"></script>
+  <!-- Boxicons -->
+  <link href="https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css" rel="stylesheet">
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap');
+    * {margin:0;padding:0;box-sizing:border-box;}
+    body {
+      font-family: 'Poppins', sans-serif;
+      background: #f5f5f5;
+      padding-top: 120px;
+    }
+    header {
+      position: fixed; top:0; left:0; width:100%;
+      display:flex; justify-content:space-between; align-items:center;
+      padding: 15px 9%; background:#fff;
+      box-shadow:0 2px 5px rgba(0,0,0,0.1); z-index:100;
+    }
+    .logo-img {height:60px;}
+    .btn {
+      background:#4CAF50; color:#fff;
+      border:none; padding:10px 20px;
+      font-size:16px; font-weight:500;
+      border-radius:8px; cursor:pointer;
+      transition:0.2s;
+    }
+    .btn:hover {background:#43a047;}
+    .danger {background:#e53935;}
+    .danger:hover {background:#c62828;}
+    .wallet-box {
+      max-width:600px; margin:20px auto;
+      background:#fff; border-radius:12px;
+      padding:15px 20px;
+      box-shadow:0 2px 8px rgba(0,0,0,0.1);
+      display:flex; justify-content:center; align-items:center;
+      font-size:18px; font-weight:500;
+    }
+    .wallet-box i {
+      margin-left:10px; cursor:pointer; color:#555;
+    }
+    .stake-card {
+      background:#fff; border-radius:12px;
+      padding:20px; margin:15px auto;
+      box-shadow:0 2px 8px rgba(0,0,0,0.1);
+      max-width:600px;
+    }
+    .stake-card p {margin:5px 0;}
+    .stake-card button {margin:8px 5px 0 0;}
+  </style>
+</head>
+<body>
+  <!-- Header -->
+  <header>
+    <img src="logo.png" alt="Logo" class="logo-img">
+    <button id="connectButton" class="btn">Connect Wallet</button>
+  </header>
+
+  <!-- Wallet Info -->
+  <div class="wallet-box">
+    <span id="wallet">Not Connected</span>
+    <i class='bx bx-copy' id="copyBtn"></i>
+  </div>
+
+  <!-- Stakes container -->
+  <div id="stakesContainer"></div>
+
+<script>
+const STAKING_ADDRESS = "PASTE_YOUR_CONTRACT_ADDRESS_HERE"; // <-- yahan apna contract address daalna
+const ABI = YOUR_FULL_ABI_HERE; // <-- pura ABI paste karo jo tumne diya
+
+let provider, signer, contract, userAddress;
+
+// Connect Wallet
+async function connectWallet() {
+  if (window.ethereum) {
+    provider = new ethers.providers.Web3Provider(window.ethereum);
+    await provider.send("eth_requestAccounts", []);
+    const network = await provider.getNetwork();
+    if (network.chainId !== 137) {
+      alert("⚠️ Switch to Polygon Mainnet (137)");
+      return;
+    }
+  } else {
+    const wcProvider = new WalletConnectProvider.default({
+      rpc: {137: "https://polygon-rpc.com"}
+    });
+    await wcProvider.enable();
+    provider = new ethers.providers.Web3Provider(wcProvider);
+  }
+
+  signer = provider.getSigner();
+  userAddress = await signer.getAddress();
+  contract = new ethers.Contract(STAKING_ADDRESS, ABI, signer);
+
+  document.getElementById("wallet").innerText = userAddress;
+  document.getElementById("connectButton").innerText = "Connected ✅";
+
+  loadStakes();
+}
+
+// Load all stakes
+async function loadStakes() {
+  const container = document.getElementById("stakesContainer");
+  container.innerHTML = "";
+
+  try {
+    const count = await contract.stakeCount(userAddress);
+    for (let i = 0; i < count; i++) {
+      const stake = await contract.getStake(userAddress, i);
+      const reward = await contract.pendingRewardForStake(userAddress, i);
+
+      const card = document.createElement("div");
+      card.className = "stake-card";
+      card.innerHTML = `
+        <p><b>Stake #${i}</b></p>
+        <p>Amount: ${ethers.utils.formatEther(stake.amount)} tokens</p>
+        <p>Total Reward: ${ethers.utils.formatEther(stake.totalReward)} tokens</p>
+        <p>Pending Reward: ${ethers.utils.formatEther(reward)} tokens</p>
+        <button class="btn" onclick="claim(${i})">Claim</button>
+        <button class="danger btn" onclick="withdraw(${i})">Withdraw</button>
+      `;
+      container.appendChild(card);
+    }
+  } catch (e) {
+    console.error(e);
+    alert("Error loading stakes");
+  }
+}
+
+// Claim Reward
+async function claim(index) {
+  try {
+    const tx = await contract.claimStakingRewards([index]);
+    alert("Claiming... Tx: " + tx.hash);
+    await tx.wait();
+    alert("Reward Claimed ✅");
+    loadStakes();
+  } catch (e) {
+    alert("Claim Failed: " + e.message);
+  }
+}
+
+// Withdraw Principal
+async function withdraw(index) {
+  try {
+    const tx = await contract.withdrawPrincipal([index]);
+    alert("Withdrawing... Tx: " + tx.hash);
+    await tx.wait();
+    alert("Principal Withdrawn ✅");
+    loadStakes();
+  } catch (e) {
+    alert("Withdraw Failed: " + e.message);
+  }
+}
+
+// Copy wallet
+document.getElementById("copyBtn").onclick = () => {
+  if (userAddress) {
+    navigator.clipboard.writeText(userAddress);
+    alert("Address copied!");
+  }
+};
+
+document.getElementById("connectButton").onclick = connectWallet;
+</script>
+</body>
+</html>
